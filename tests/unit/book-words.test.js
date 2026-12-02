@@ -43,28 +43,30 @@ s.test('词条结构合法：type 合法、q/a/hint 非空、模板长度一致'
   });
 });
 
-s.test('同档内同题型单词不重复（同一词的 w1/w2 难度变体是允许的）', () => {
+s.test('同档内同版本同题型单词不重复（同一词的 w1/w2 难度变体是允许的）', () => {
   GRADES.forEach(function (g) {
     const seen = Object.create(null);
     const dup = [];
     dict.loadBuiltin(g).forEach(function (it) {
       // 只查英语类词条（汉字/成语可能按不同题型复用同一个答案，属正常）
       if (['w1', 'w2', 'trans'].indexOf(it.type) < 0) return;
-      // 同一单词的 w1（挖 1 格）与 w2（挖多格）是两种难度变体，属既有设计，不算重复
-      const key = it.type + '|' + String(it.a || '').toLowerCase();
+      // 同一单词的 w1（挖 1 格）与 w2（挖多格）是两种难度变体，属既有设计，不算重复。
+      // 2026-12-02：key 加 book —— 同一个词可以同时收在旧版和新版教材里
+      // （apple 旧版 PEP 三年级 / 新版 PEP 三上都有），运行时按所选版本过滤，不会同屏出现。
+      const key = (it.book || 'generic') + '|' + it.type + '|' + String(it.a || '').toLowerCase();
       if (!key) return;
       if (seen[key]) dup.push(key);
       seen[key] = true;
     });
-    s.assert.deepEqual(dup, [], g + ' 重复单词：' + dup.slice(0, 5).join(','));
+    s.assert.deepEqual(dup, [], g + ' 同版本内重复单词：' + dup.slice(0, 5).join(','));
   });
 });
 
-s.test('教材标签只出现在合法版本上（pep / wys）', () => {
+s.test('教材标签只出现在合法版本上（pep2024 / pep / wys）', () => {
   GRADES.forEach(function (g) {
     dict.loadBuiltin(g).forEach(function (it) {
       if (!it.book) return;
-      s.assert.true(['pep', 'wys'].indexOf(it.book) >= 0, g + ' 非法教材标签 ' + it.book);
+      s.assert.true(['pep2024', 'pep', 'wys'].indexOf(it.book) >= 0, g + ' 非法教材标签 ' + it.book);
     });
   });
 });
@@ -100,6 +102,80 @@ s.test('切换教材版本：题量不减少，且能取到该版本词条', () 
   // 复位，避免影响同进程里的其他用例
   dict.setBook('');
   s.assert.equal(dict.loadByGrade('g3').length, before);
+});
+
+// ============ 2024 新版教材（2026-12-02）============
+s.test('2024 新版：三上按册取词，不掺旧版/通用', () => {
+  const st = dict.bookStat('g3', 'pep2024', 'up');
+  s.assert.true(st.matched >= 100, '三上教材词仅 ' + st.matched);
+  s.assert.false(st.usingFallback);
+
+  dict.setBook('pep2024', 'up');
+  const list = dict.loadByGrade('g3');
+  s.assert.equal(list.length, st.matched, '新版池里混进了非教材词');
+  list.forEach(function (it) {
+    s.assert.equal(it.book, 'pep2024', '混入其它版本：' + it.a);
+    s.assert.equal(String(it.term || ''), 'up', '混入其它册次：' + it.a);
+    s.assert.true(it.unit >= 1 && it.unit <= 6, '单元号非法：' + it.a + '=' + it.unit);
+  });
+  // 旧版 PEP 才有的词（pencil-case / sharpener / French fries）绝不能出现
+  ['pencil-case', 'sharpener', 'french fries'].forEach(function (w) {
+    s.assert.true(list.every(function (it) { return String(it.a).toLowerCase() !== w; }), '混入旧版词 ' + w);
+  });
+  // 新版三上核心词确实在
+  ['nice', 'share', 'smile', 'family', 'cousin', 'red', 'yellow'].forEach(function (w) {
+    s.assert.true(list.some(function (it) { return String(it.a).toLowerCase() === w; }), '新版词缺失 ' + w);
+  });
+  dict.setBook('');
+});
+
+s.test('2024 新版：下册未补时明确回退，不会把上册词当下册', () => {
+  const st = dict.bookStat('g3', 'pep2024', 'down');
+  s.assert.equal(st.matched, 0);
+  s.assert.true(st.usingFallback);
+  dict.setBook('pep2024', 'down');
+  const list = dict.loadByGrade('g3');
+  // 回退到全量（去掉跨版本重复后仍应足够出题），而不是只返回上册 107 条
+  s.assert.true(list.length > 200, '下册回退题量 ' + list.length);
+  s.assert.true(list.some(function (it) { return it.book === 'pep2024'; }), '回退后至少还能用到新版词');
+  dict.setBook('');
+});
+
+s.test('通用池去重：跨版本同一个词不会在一关里抽到两次', () => {
+  dict.setBook('');
+  const list = dict.loadByGrade('g3');
+  const seen = {};
+  const dup = [];
+  list.forEach(function (it) {
+    const k = String(it.type) + '|' + String(it.a || '').toLowerCase();
+    if (seen[k]) dup.push(k);
+    seen[k] = true;
+  });
+  s.assert.deepEqual(dup, [], '通用池重复：' + dup.slice(0, 5).join(','));
+});
+
+s.test('旧版 PEP 不受 2024 新版影响：选旧版不出现 pep2024 词', () => {
+  dict.setBook('pep');
+  const list = dict.loadByGrade('g3');
+  s.assert.true(list.some(function (it) { return it.book === 'pep'; }), '旧版词未生效');
+  s.assert.true(list.every(function (it) { return it.book !== 'pep2024'; }), '旧版池混入新版词');
+  dict.setBook('');
+});
+
+s.test('2024 新版词表已完整入库（构建产物 ↔ 词库，逐条比对）', () => {
+  ['g3', 'g4', 'g5'].forEach(function (g) {
+    const pack = require('../../tools/dict/book-words/pep2024/' + g);
+    const items = dict.loadBuiltin(g).filter(function (it) { return it.book === 'pep2024'; });
+    s.assert.equal(items.length, pack.items.length, g + ' 新版词条数 ' + items.length + ' ≠ 构建产物 ' + pack.items.length);
+    pack.items.forEach(function (p) {
+      const hit = items.filter(function (it) { return it.type === p.type && it.a === p.a; })[0];
+      s.assert.true(!!hit, g + ' 新版词条未入库：' + p.a);
+      if (!hit) return;
+      s.assert.equal(hit.term, 'up', g + ':' + p.a + ' term 错误');
+      s.assert.equal(hit.unit, p.unit, g + ':' + p.a + ' unit 错误');
+      s.assert.equal(hit.hint, p.hint, g + ':' + p.a + ' 释义与教材不一致');
+    });
+  });
 });
 
 s.done();

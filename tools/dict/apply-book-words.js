@@ -91,6 +91,9 @@ function main() {
       const target = books.size >= 2 ? '' : book;
       const hit = byWord.get(key);
       if (hit) {
+        // 2026-12-02：新版（pep2024）条目单独维护，旧版脚本不得改它的 book/term/unit。
+        // 否则重跑一次 apply-book-words 就会把新版词打回旧版标签（教材又对不上了）。
+        if (String(hit.book || '') === 'pep2024') { kept++; return; }
         if (String(hit.book || '') !== target) {
           if (target) hit.book = target; else delete hit.book;
           tagged++;

@@ -6,13 +6,16 @@
  *
  * 关联需求：REQ-DICT-3（统一结构）、REQ-DICT-4（本地装载）、REQ-DICT-5（可扩展）
  *
- * 统一 WordItem 结构：{ type, q, a, hint, d?, ex?, ipa? }
+ * 统一 WordItem 结构：{ type, q, a, hint, d?, ex?, ipa?, book?, term?, unit? }
  *   - type: 类型码（w1/w2/c1/c2/xhy/zc/fill/trans）
  *   - q:    题目（挖空位置用 * 标记）
  *   - a:    答案
  *   - hint: 提示/释义
  *   - d:    干扰项数组（可选，缺省由出题层补齐）
  *   - ex:   例句（可选，集中在 data/examples.js，见下方 attachExamples）
+ *   - book: 教材版本（可选；pep2024 = 人教版 2024 新版 / pep = 旧版 / wys = 外研）
+ *   - term: 册次（可选；up 上册 / down 下册，仅教材词条）
+ *   - unit: 教材单元号（可选；仅教材词条，1 起）
  *
  * 内置 JSON 文件结构（data/<grade>.json）：
  *   {
@@ -44,9 +47,13 @@ var overrideMap = null;
 // 自建题库（挂在学段下作为附加题源）；同样由 setBanks() 注入
 var bankMap = null;
 
-// 当前教材版本（2026-10-08 二期：教材对接）。'' = 通用词表。
-// 由 app.js 启动时 setBook(storage.getBook()) 注入；影响 loadByGrade 的过滤结果。
+// 当前教材版本（2026-10-08 二期：教材对接；2026-12-02 加 2024 新版 + 册次）。
+// '' = 通用词表；pep2024 = 人教版 2024 审定版；pep / wys = 旧版。
+// 由 app.js 启动时 setBook(storage.getBook(), storage.getBookTerm()) 注入。
 var currentBook = '';
+// 当前册次：up 上册 / down 下册 / '' 不分册（旧版词表按年级不分册）。
+// 新版教材各地进度不同，按册对齐比按年级更稳（详见 constants.BOOKS 注释）。
+var currentTerm = '';
 // 「该版本词条至少要有这么多条才敢用它出题」——太少会让同一批词反复出现，
 // 不足时自动回退到该学段的通用词表（规划文档 5.3：不能让用户看到空白）。
 var MIN_BOOK_ITEMS = 20;
@@ -108,54 +115,111 @@ function loadByGrade(grade) {
   // 连连看 / 每日一题 / 关卡页题量统计）都自动跟着用户题库走，无需各自改代码。
   var merged = bank.applyOverrides(builtinItems, grade, overrideMap, bankMap);
   // 教材版本过滤：选了版本且该学段有足够该版本词条 → 只用该版本；否则回退通用。
-  var finalItems = filterByBook(merged, currentBook);
+  // 2026-12-02：新版按「版本 + 册次」精确匹配；旧版词表没有册次，忽略 term。
+  var finalItems = filterByBook(merged, currentBook, currentTerm);
 
   // 缓存（覆盖层变化时由 setOverrides/refreshOverrides 统一清缓存）
   gradeCache[key] = finalItems;
   return finalItems;
 }
 
-/** 缓存 key：学段 + 教材版本（换版本要重新过滤，不能共用一份缓存） */
+/** 缓存 key：学段 + 教材版本 + 册次（换版本/册次要重新过滤，不能共用一份缓存） */
 function cacheKeyOf(grade) {
-  return String(grade || '') + '|' + currentBook;
+  return String(grade || '') + '|' + currentBook + '|' + currentTerm;
+}
+
+/**
+ * 同名同题型去重（跨教材版本会各有一条，例如 apple 同时属于旧版 PEP 与 2024 新版）。
+ *
+ * 只在「没选版本（通用）」与「版本词表不足回退」时使用：这两种情况会把所有版本
+ * 混在一个池子里，没有去重的话同一关可能抽到两次 apple。
+ * 选了具体版本时不需要它 —— 该版本内部本身是唯一的（构建时已去重）。
+ *
+ * @param {Array<Object>} items
+ * @returns {Array<Object>}
+ */
+function dedupeByWord(items) {
+  if (!items || !items.length) return items;
+  var seen = Object.create(null);   // key -> 首次出现的 book
+  var out = [];
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    if (!it) continue;
+    var key = String(it.type || '') + '|' + String(it.a || it.q || '').toLowerCase();
+    var b = String(it.book || '');
+    if (Object.prototype.hasOwnProperty.call(seen, key)) {
+      // 只去掉「同一个词出现在不同教材版本」的重复；同版本内已有的重复保持原样
+      // （历史数据里有 4 条 g2 重复，删掉会让题量跌破既有下限，属另一件事）
+      if (seen[key] !== b) continue;
+      out.push(it);   // 同版本重复：保留（不改变既有行为）
+      continue;
+    }
+    seen[key] = b;
+    out.push(it);
+  }
+  return out;
 }
 
 /**
  * 按教材版本过滤词条。
  *
- * 口径（2026-10-08 二期）：
- *   · 没有教材标签的词条 = **通用词条**，任何版本都能用（原有题库、自建词条都属于这一类）；
- *   · 选了版本后，用「通用词条 + 该版本词条」（教材词只是补充，不会把原有内容挤掉）；
- *   · 该版本词条还不够 MIN_BOOK_ITEMS 条 → 整个题库照旧返回（版本词表还在补充中，
- *     界面上会提示「先用通用词表」，不让用户看到空题）。
+ * 口径（2026-12-02 起，分两套）：
+ *   · **2024 新版（pep2024）**：严格按「版本 + 册次」取词，**不掺通用词** ——
+ *     教材同步的意义就是这一册学什么就考什么；旧版/通用词里有一批旧教材才有的词
+ *     （pencil-case / sharpener / French fries…），掺进来就又对不上教材了；
+ *     该册词表不足 MIN_BOOK_ITEMS 条时整体回退（下册还没补），界面提示「先用通用词表」。
+ *   · **旧版（pep / wys）**：维持 2026-10-08 的「通用 + 该版本」口径 ——
+ *     旧版词表本身按年级、不分册，且只覆盖部分词，掺通用词是当时的既定行为。
  *
  * @param {Array<Object>} items 已套过用户覆盖层的词条
  * @param {string} book 教材版本 key（空 = 不过滤）
+ * @param {string} [term] 册次（up/down；仅 pep2024 生效）
  * @returns {Array<Object>}
  */
-function filterByBook(items, book) {
-  if (!book || !items || !items.length) return items;
+function filterByBook(items, book, term) {
+  if (!book || !items || !items.length) return dedupeByWord(items);
+  var b = String(book || '');
+  var t = String(term || '');
+  if (b === 'pep2024' && !t) t = 'up'; // 新版默认上册（当前只补了上册）
+
   var matched = [];
   var generic = [];
   for (var i = 0; i < items.length; i++) {
-    var b = String(items[i].book || '');
-    if (b === book) matched.push(items[i]);
-    else if (!b) generic.push(items[i]);
+    var it = items[i];
+    var ib = String(it.book || '');
+    if (ib === b && (b !== 'pep2024' || !t || String(it.term || '') === t)) {
+      matched.push(it);
+    } else if (!ib) {
+      generic.push(it);
+    }
   }
-  if (matched.length >= MIN_BOOK_ITEMS) return generic.concat(matched);
-  return items;
+
+  if (matched.length >= MIN_BOOK_ITEMS) {
+    // 新版严格只用教材册次词；旧版仍掺通用词（见上方口径）
+    return b === 'pep2024' ? matched : generic.concat(matched);
+  }
+  return dedupeByWord(items);
 }
 
 /**
- * 设置当前教材版本（''=通用 / pep / wys；仅小学可选，初高中按中高考词汇统一）。
+ * 设置当前教材版本 + 册次（''=通用 / pep2024 / pep / wys）。
+ *
+ * 2026-12-02：新版教材按册对齐（三上/四上/五上…），所以 term 必须一起传；
+ * 旧版词表没有册次概念，切到旧版时 term 自动清空。
  * 会清空出题缓存，下一次取题立即生效。
+ *
  * @param {string} book
+ * @param {string} [term] up 上册 / down 下册 / '' 不分册
  * @returns {string} 生效后的版本 key
  */
-function setBook(book) {
+function setBook(book, term) {
   var k = String(book || '');
-  if (k === currentBook) return currentBook;
+  var t = String(term === undefined || term === null ? '' : term);
+  if (k === 'pep2024' && !t) t = 'up';   // 新版默认上册（目前只补了上册）
+  if (k !== 'pep2024') t = '';           // 旧版/通用没有册次
+  if (k === currentBook && t === currentTerm) return currentBook;
   currentBook = k;
+  currentTerm = t;
   clearCache();
   return currentBook;
 }
@@ -165,18 +229,29 @@ function getBook() {
   return currentBook;
 }
 
+/** 读当前册次（up/down/''） */
+function getTerm() {
+  return currentTerm;
+}
+
 /**
  * 某学段某教材版本的词条覆盖情况（端上提示「该版本词表正在补充」用）。
  * @param {string} grade
  * @param {string} [book] 省略则用当前版本
+ * @param {string} [term] 册次；仅 pep2024 生效
  * @returns {{total:number, matched:number, usingFallback:boolean}}
  */
-function bookStat(grade, book) {
+function bookStat(grade, book, term) {
   var b = book === undefined || book === null ? currentBook : String(book || '');
+  var t = term === undefined || term === null ? currentTerm : String(term || '');
+  if (b === 'pep2024' && !t) t = 'up';
   var items = rawByGrade(grade);
   var matched = 0;
   for (var i = 0; i < items.length; i++) {
-    if (String(items[i].book || '') === b) matched++;
+    var it = items[i];
+    if (String(it.book || '') !== b) continue;
+    if (b === 'pep2024' && t && String(it.term || '') !== t) continue;
+    matched++;
   }
   return {
     total: items.length,
@@ -455,9 +530,10 @@ module.exports = {
   getBanks: getBanks,
   refreshOverrides: refreshOverrides,
   findGradeConfig: findGradeConfig,
-  // 教材版本（2026-10-08 二期）
+  // 教材版本（2026-10-08 二期；2026-12-02 加册次）
   setBook: setBook,
   getBook: getBook,
+  getTerm: getTerm,
   bookStat: bookStat,
   MIN_BOOK_ITEMS: MIN_BOOK_ITEMS,
   // 例句补装（2026-10-28）：纯函数，导出只为单测能直接验「自带 ex 优先」这条规则 ——

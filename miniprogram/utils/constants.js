@@ -58,14 +58,33 @@ const GRADES = [
 //   ② 初高中**不细分版本**：初中按中考、高中按高考词汇统一出题。要细分得先补
 //      人教版/外研版初高中词表，词表没到位就给选项，只会让家长以为「选了就同步了」，
 //      所以 isBookSelectable() 把 g7~g12/college 判为不可选（入口只做说明，不给切换）。
+//
+// 2026-12-02：教材版本改成「版本 × 册次」两条线，原因是教材本身变了 ——
+//   ① 义务教育新教材（2024 审定版）从 2024 秋起逐步替换，2026 秋全国小学已全部换完；
+//      人教版 PEP 新版三年级上册的 Unit3「可爱的小动物」、Unit4「身边的植物」等内容，
+//      在旧版里是四年级上册的内容。「只有版本、没有册次」的旧结构没法表达这件事；
+//   ② 各地进度不同，只按「年级」对齐会把某个地方正在学的单元和别的年级混在一起，
+//      按册对齐（三上/四上/五上）更稳。
+// 现在的口径：
+//   · pep2024 = 人教版 PEP（2024 审定版，三上 / 四上 / 五上，带学期与单元号）；
+//   · pep / wys = 旧版教材词表（2024 之前的 PEP 三年级起点 / 外研版），保留给仍在使用旧书的地区；
+//   · 词条带 `book` + `term`（up 上册 / down 下册）+ `unit`，按册出题走 grade+book+term 精确匹配。
 const BOOKS = [
-  { key: '',    name: '通用词表',   desc: '不区分教材版本，用现有题库' },
-  { key: 'pep', name: '人教版 PEP', desc: '小学三年级起点（多数地区使用）' },
-  { key: 'wys', name: '外研版',     desc: '一年级起点 / 三年级起点' }
+  { key: '',        name: '通用词表',              desc: '不区分教材版本，用现有题库' },
+  { key: 'pep2024', name: '人教版 PEP（2024 新版）', desc: '2024 审定版，三上 / 四上 / 五上' },
+  { key: 'pep',     name: '人教版 PEP（旧版）',      desc: '2024 之前的三年级起点教材' },
+  { key: 'wys',     name: '外研版',                desc: '一年级起点 / 三年级起点（旧版词表）' }
 ];
 
 /** 教材版本只对小学/学前有意义（初高中统一中高考词汇） */
 const BOOK_GRADES = ['kg', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6'];
+
+/** 学期：教材册次（up = 上册 / down = 下册）。'' = 不分册（旧版词表按年级不分册） */
+const TERMS = [
+  { key: '',     name: '不分册' },
+  { key: 'up',   name: '上册' },
+  { key: 'down', name: '下册' }
+];
 
 /**
  * 该年级是否可选教材版本。
@@ -144,7 +163,8 @@ const STORAGE_KEYS = {
   fontScale: 'ww_font_scale',      // 字号档位（'s'/'m'/'l'，默认 m，见 utils/font-scale.js）
   lastGrade: 'ww_last_grade',      // 最近一次进入的学段（首页「继续挑战」定位用）
   lastType: 'ww_last_type',        // 最近一次进入的题型分类（空 = 综合）
-  book: 'ww_book',                 // 教材版本（''=通用 / pep / wys，仅小学可选，2026-10-08）
+  book: 'ww_book',                 // 教材版本（''=通用 / pep2024 / pep / wys，仅小学可选，2026-12-02 增新版）
+  bookTerm: 'ww_book_term',        // 教材册次（up 上册 / down 下册 / '' 不分册，2026-12-02）
   challengeMigrated: 'ww_challenge_migrated' // 挑战主线存档迁移标记（一次性，见 utils/challenge.js）
 };
 
@@ -214,6 +234,7 @@ module.exports = {
   GRADES,
   BOOKS,
   BOOK_GRADES,
+  TERMS,
   isValidBook,
   isBookSelectable,
   TYPES,

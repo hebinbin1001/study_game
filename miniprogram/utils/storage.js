@@ -357,9 +357,10 @@ function setLastGrade(grade) {
 }
 
 /**
- * 读「教材版本」（2026-10-08 二期：教材对接）。
+ * 读「教材版本」（2026-10-08 二期：教材对接；2026-12-02 拆成「版本 × 册次」）。
  *
- * 只影响出题时用哪套词表：'' = 通用（默认），pep = 人教版，wys = 外研版。
+ * 只影响出题时用哪套词表：'' = 通用（默认），pep2024 = 人教版 2024 新版，
+ * pep = 人教版旧版，wys = 外研版。
  * 该年级还没有对应版本词条时，dict 层会自动回退通用词表（不会让用户看到空白）。
  * @returns {string} 教材版本 key
  */
@@ -367,11 +368,41 @@ function getBook() {
   return String(get(STORAGE_KEYS.book) || '');
 }
 
-/** 记「教材版本」（写前只接受合法 key，非法一律落回通用） */
-function setBook(book) {
+/**
+ * 记「教材版本」+ 册次（2026-12-02）。
+ *
+ * 为什么要带册次：新版教材各地进度不同，按「三上 / 四上 / 五上」对齐比按年级更稳
+ * （选了三上就只出三上的单元词）。传 term 时连册次一起写；不传则不改册次。
+ * 非法 key 一律落回「通用 + 不分册」。
+ *
+ * @param {string} book 版本 key（constants.BOOKS[].key）
+ * @param {string} [term] 册次（up 上册 / down 下册 / '' 不分册）
+ */
+function setBook(book, term) {
   var constants = require('./constants');
   var k = String(book || '');
-  set(STORAGE_KEYS.book, constants.isValidBook(k) ? k : '');
+  if (!constants.isValidBook(k)) {
+    set(STORAGE_KEYS.book, '');
+    set(STORAGE_KEYS.bookTerm, '');
+    return;
+  }
+  set(STORAGE_KEYS.book, k);
+  if (term !== undefined) {
+    var t = String(term || '');
+    var ok = false;
+    for (var i = 0; i < constants.TERMS.length; i++) {
+      if (constants.TERMS[i].key === t) ok = true;
+    }
+    // 2026-12-02：新版教材先有上册，未指定册次时默认上册；旧版没有册次
+    if (k === 'pep2024' && !t) t = 'up';
+    if (k !== 'pep2024') t = '';
+    set(STORAGE_KEYS.bookTerm, ok || t === 'up' ? t : '');
+  }
+}
+
+/** 读「教材册次」：up 上册 / down 下册 / '' 不分册（旧版词表按年级不分册） */
+function getBookTerm() {
+  return String(get(STORAGE_KEYS.bookTerm) || '');
 }
 
 /**
@@ -615,6 +646,7 @@ module.exports = {
   setLastGrade: setLastGrade,
   getBook: getBook,
   setBook: setBook,
+  getBookTerm: getBookTerm,
   // 皮肤选择
   getWarriorSkin: getWarriorSkin,
   setWarriorSkin: setWarriorSkin,

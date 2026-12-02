@@ -234,9 +234,10 @@ router.post("/profile", async (req, res) => {
 /**
  * POST /api/user/book —— 保存教材版本（2026-10-08 二期：教材对接）
  *
- * body: { book }（''=通用 / pep / wys；2026-10-18 删除 bjb 部编版）
+ * body: { book, term? }（''=通用 / pep2024=人教版2024新版 / pep=旧版 / wys=外研）
  * 说明：users.book 列需要执行 ALTER TABLE（见 docs/sql/2026-10-08-赛季与PK建表.sql）。
  *       列还没建时降级为 saved:false —— 本地已生效，不影响使用，也不报 5000。
+ * 2026-12-02：term（up/down）只存本地 —— users 表暂无 book_term 列，跨设备暂不同步册次。
  */
 router.post("/book", async (req, res) => {
   try {

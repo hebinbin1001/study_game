@@ -22,6 +22,26 @@ function bookNameOf(key) {
   return constants.BOOKS[0].name;
 }
 
+/** 册次 key → 展示名（2026-12-02：新版教材按册对齐） */
+function termNameOf(key) {
+  for (var i = 0; i < constants.TERMS.length; i++) {
+    if (constants.TERMS[i].key === String(key || '')) return constants.TERMS[i].name;
+  }
+  return '不分册';
+}
+
+/**
+ * 教材版本 + 册次的完整展示名。
+ * 只有 2024 新版带册次（旧版词表按年级、不分册）；未选册次时按上册显示。
+ */
+function bookLabelOf(book, term) {
+  var name = bookNameOf(book);
+  if (String(book || '') === 'pep2024') {
+    name += ' · ' + termNameOf(String(term || '') || 'up');
+  }
+  return name;
+}
+
 /**
  * 功能菜单（2026-10-17 分组）
  *
@@ -83,8 +103,10 @@ Page({
     var u = auth.getUser();
     var nickname = (loggedIn && u && u.nickname) ? u.nickname : storage.getNickname();
     var avatarUrl = (loggedIn && u && u.avatarUrl) ? u.avatarUrl : storage.getAvatar();
-    // 菜单里的「教材版本」带上当前选择，省得用户点进去才知道选的是哪个
-    var bookLabel = bookNameOf(storage.getBook());
+    // 菜单里的「教材版本」带上当前选择（版本 + 册次），省得用户点进去才知道选的是哪个
+    var curBook = storage.getBook();
+    var curTerm = storage.getBookTerm();
+    var bookLabel = bookLabelOf(curBook, curTerm);
     // 全局年级：没有设置过就按第一个学段兜底（首次进关卡页时会强制选一次）
     var gradeKey = storage.getLastGrade() || constants.GRADES[0].key;
     var gradeLabel = gradeNameOf(gradeKey);
@@ -97,8 +119,9 @@ Page({
         }
         // 2026-10-18：本年级没有该版本词条时直接在菜单里写出来，
         // 否则家长会以为"选了人教版就同步了"，实际还在用通用词表。
-        var stat = dict.bookStat(gradeKey, storage.getBook());
-        var suffix = stat.usingFallback ? '（本年级暂无）' : '';
+        // 2026-12-02：新版按册统计，提示文案改成「本册暂无」。
+        var stat = dict.bookStat(gradeKey, curBook, curTerm);
+        var suffix = stat.usingFallback ? '（本册暂无）' : '';
         return Object.assign({}, m, { name: '教材版本 · ' + bookLabel + suffix });
       }
       if (m.action === 'grade') return Object.assign({}, m, { name: '当前年级 · ' + gradeLabel });
@@ -228,18 +251,23 @@ Page({
         title: '教材版本',
         content: '初中、高中英语按中考 / 高考词汇统一出题，不区分教材版本，所以「'
           + gradeNameOf(grade) + '」没有版本可切。\n\n要把初高中拆到人教版 / 外研版，'
-          + '需要先补齐这两个版本的初高中词表，词表到位后再放开。\n\n小学阶段（含学前）仍可切换人教版 PEP / 外研版。',
+          + '需要先补齐这两个版本的初高中词表，词表到位后再放开。\n\n小学阶段（含学前）可切人教版 2024 新版 / 旧版 PEP / 外研版。',
         showCancel: false,
         confirmText: '知道了'
       });
       return;
     }
+    // 2026-12-02：教材版本改成「版本 × 册次」。第一步选版本（每个版本标本年级词量），
+    // 若选的是 2024 新版，第二步选上册/下册（下册还没补，会显示「待补」）。
     var books = constants.BOOKS.map(function (b) {
-      var stat = dict.bookStat(grade, b.key);
+      var stat = dict.bookStat(grade, b.key, b.key === 'pep2024' ? 'up' : '');
       return { key: b.key, name: b.name, matched: stat.matched };
     });
     var itemList = books.map(function (b) {
       if (!b.key) return b.name;
+      if (b.key === 'pep2024') {
+        return b.name + (b.matched > 0 ? ' · 本年级上册 ' + b.matched + ' 词' : ' · 本年级暂无');
+      }
       return b.name + (b.matched > 0 ? ' · 本年级 ' + b.matched + ' 词' : ' · 本年级暂无');
     });
     wx.showActionSheet({
@@ -247,23 +275,53 @@ Page({
       success: function (res) {
         var picked = books[res.tapIndex];
         if (!picked) return;
-        storage.setBook(picked.key);
-        dict.setBook(picked.key);
-        var stat = dict.bookStat(grade, picked.key);
-        self.refresh();
-        var tip = !picked.key
-          ? '已切换为通用词表'
-          : (stat.usingFallback
-            ? picked.name + ' 本年级词表尚未补齐，先用通用词表出题'
-            : '已切换为 ' + picked.name + '（本年级 ' + stat.matched + ' 词）');
-        wx.showToast({ title: tip, icon: 'none', duration: 2200 });
-        // 云端同步（失败静默：本地已生效，换设备时再同步）
-        if (auth.isLoggedIn()) {
-          request.post('/api/user/book', { book: picked.key }).catch(function () {});
+        if (picked.key === 'pep2024') {
+          self._pickTerm(grade);
+          return;
         }
+        self._applyBook(grade, picked.key, '');
       },
       fail: function () {}
     });
+  },
+
+  /** 2024 新版第二步：选上册 / 下册（2026-12-02） */
+  _pickTerm: function (grade) {
+    var self = this;
+    var terms = constants.TERMS.filter(function (t) { return !!t.key; }); // up / down
+    var stats = terms.map(function (t) { return dict.bookStat(grade, 'pep2024', t.key); });
+    var itemList = terms.map(function (t, i) {
+      return termNameOf(t.key) + (stats[i].matched > 0 ? ' · ' + stats[i].matched + ' 词' : ' · 待补');
+    });
+    wx.showActionSheet({
+      itemList: itemList,
+      success: function (res) {
+        var t = terms[res.tapIndex];
+        if (!t) return;
+        self._applyBook(grade, 'pep2024', t.key);
+      },
+      fail: function () {}
+    });
+  },
+
+  /** 落盘 + 立即生效 + 提示 + 云端同步（云端目前只存版本，册次存本地） */
+  _applyBook: function (grade, book, term) {
+    var self = this;
+    storage.setBook(book, term);
+    dict.setBook(book, term);
+    var stat = dict.bookStat(grade, book, book === 'pep2024' ? term : '');
+    self.refresh();
+    var label = bookLabelOf(book, term);
+    var tip = !book
+      ? '已切换为通用词表'
+      : (stat.usingFallback
+        ? label + ' 本册词表尚未补齐，先用通用词表出题'
+        : '已切换为 ' + label + '（本册 ' + stat.matched + ' 词）');
+    wx.showToast({ title: tip, icon: 'none', duration: 2200 });
+    // 云端同步（失败静默：本地已生效，换设备时再同步）
+    if (auth.isLoggedIn()) {
+      request.post('/api/user/book', { book: book, term: term }).catch(function () {});
+    }
   },
 
   // 资料卡点击：游客 → 登录；已登录 → 编辑资料（昵称头像页）

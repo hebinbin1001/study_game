@@ -98,7 +98,7 @@ App({
 
     // 6. 教材版本（2026-10-08 二期：教材对接）：按用户上次选的版本出题。
     //    放在 syncWordBank 之后：setBook 只影响「过滤口径」，不涉及覆盖层数据。
-    dict.setBook(storage.getBook());
+    dict.setBook(storage.getBook(), storage.getBookTerm());
 
     // 7. 埋点：记 visit；从分享卡片进入时补记 share_open（场景 1007/1008/1044 自动识别，
     //    不需要每个页面的分享路径都加参数）。只在 release/trial 生效，见 utils/track.js。

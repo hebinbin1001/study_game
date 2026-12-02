@@ -100,10 +100,24 @@ function longestOnset(run) {
 
 /**
  * 规范化单个音标字符串（不含首尾斜杠）。
+ *
+ * 2026-12-02：改成「反复挪到稳定」—— 重音偶尔要跨两步（community：
+ * kəmjˈuːnɪtˌi → kəmˈjuːnɪtˌi → kəˈmjuːnɪtˌi），单次调用会停在中间态，
+ * 导致 `fix-ipa-stress` 跑第二遍还会改（幂等护栏红）。收敛最多 4 步。
  * @param {string} raw
  * @returns {string}
  */
 function normalizeStress(raw) {
+  let cur = String(raw || '');
+  for (let i = 0; i < 4; i++) {
+    const next = normalizeStressOnce(cur);
+    if (next === cur) return cur;
+    cur = next;
+  }
+  return cur;
+}
+
+function normalizeStressOnce(raw) {
   const s = String(raw || '');
   if (!s) return s;
   const pos = s.indexOf('ˈ');
