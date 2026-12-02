@@ -21,7 +21,11 @@ s.test('英语词条音标覆盖率 ≥ 95%（构建期脚本漏跑会掉下来�
   let withIpa = 0;
   const low = [];
   GRADES.forEach(function (g) {
-    const en = dict.loadBuiltin(g).filter(function (it) { return EN_TYPES.indexOf(it.type) >= 0; });
+    // 多词短语（stand up / Good morning / take care of…）ipa-dict 没有整条音标，
+    // 界面本来就会隐藏音标行；覆盖率只盯「单个词」——这才是构建脚本漏跑的信号。
+    const en = dict.loadBuiltin(g).filter(function (it) {
+      return EN_TYPES.indexOf(it.type) >= 0 && !/\s/.test(String(it.a || ''));
+    });
     const got = en.filter(function (it) { return !!it.ipa; }).length;
     total += en.length;
     withIpa += got;

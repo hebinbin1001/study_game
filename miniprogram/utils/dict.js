@@ -180,14 +180,14 @@ function filterByBook(items, book, term) {
   if (!book || !items || !items.length) return dedupeByWord(items);
   var b = String(book || '');
   var t = String(term || '');
-  if (b === 'pep2024' && !t) t = 'up'; // 新版默认上册（当前只补了上册）
+  if (constants.isNewBook(b) && !t) t = 'up'; // 新版默认上册（当前只补了上册）
 
   var matched = [];
   var generic = [];
   for (var i = 0; i < items.length; i++) {
     var it = items[i];
     var ib = String(it.book || '');
-    if (ib === b && (b !== 'pep2024' || !t || String(it.term || '') === t)) {
+    if (ib === b && (!constants.isNewBook(b) || !t || String(it.term || '') === t)) {
       matched.push(it);
     } else if (!ib) {
       generic.push(it);
@@ -196,7 +196,7 @@ function filterByBook(items, book, term) {
 
   if (matched.length >= MIN_BOOK_ITEMS) {
     // 新版严格只用教材册次词；旧版仍掺通用词（见上方口径）
-    return b === 'pep2024' ? matched : generic.concat(matched);
+    return constants.isNewBook(b) ? matched : generic.concat(matched);
   }
   return dedupeByWord(items);
 }
@@ -215,8 +215,8 @@ function filterByBook(items, book, term) {
 function setBook(book, term) {
   var k = String(book || '');
   var t = String(term === undefined || term === null ? '' : term);
-  if (k === 'pep2024' && !t) t = 'up';   // 新版默认上册（目前只补了上册）
-  if (k !== 'pep2024') t = '';           // 旧版/通用没有册次
+  if (constants.isNewBook(k) && !t) t = 'up';   // 新版默认上册（目前只补了上册）
+  if (!constants.isNewBook(k)) t = '';           // 旧版/通用没有册次
   if (k === currentBook && t === currentTerm) return currentBook;
   currentBook = k;
   currentTerm = t;
@@ -244,13 +244,13 @@ function getTerm() {
 function bookStat(grade, book, term) {
   var b = book === undefined || book === null ? currentBook : String(book || '');
   var t = term === undefined || term === null ? currentTerm : String(term || '');
-  if (b === 'pep2024' && !t) t = 'up';
+  if (constants.isNewBook(b) && !t) t = 'up';
   var items = rawByGrade(grade);
   var matched = 0;
   for (var i = 0; i < items.length; i++) {
     var it = items[i];
     if (String(it.book || '') !== b) continue;
-    if (b === 'pep2024' && t && String(it.term || '') !== t) continue;
+    if (constants.isNewBook(b) && t && String(it.term || '') !== t) continue;
     matched++;
   }
   return {

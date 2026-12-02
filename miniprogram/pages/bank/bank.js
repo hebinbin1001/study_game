@@ -228,7 +228,7 @@ Page({
           label: b.name,
           // 2026-12-02：新版按册/单元对齐，文案改成「2024 新版教材词库」；
           // 旧版 pep/wys 仍只是「带教材版本标签」，不再说「同步」（避免过度承诺）。
-          desc: key === 'pep2024' ? '2024 新版教材词库（按册/单元整理）' : (key ? '教材标签词库' : '无教材标签的通用词'),
+          desc: constants.isNewBook(key) ? '2024 新版教材词库（按册/单元整理）' : (key ? '教材标签词库' : '无教材标签的通用词'),
           emoji: '📘'
         }, this._summary(rows)));
       }, this);
@@ -365,7 +365,7 @@ Page({
     var curBookName = !bookSelectable
       ? '初高中统一（不分版本）'
       : (curBook
-        ? (bookNameOf(curBook) + (curBook === 'pep2024' ? ' · ' + termNameOf(curTerm || 'up') : ''))
+        ? (bookNameOf(curBook) + (constants.isNewBook(curBook) ? ' · ' + termNameOf(curTerm || 'up') : ''))
         : '通用词表');
 
     var bankName = curBank === BASE_KEY

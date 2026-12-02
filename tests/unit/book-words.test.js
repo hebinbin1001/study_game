@@ -62,11 +62,11 @@ s.test('同档内同版本同题型单词不重复（同一词的 w1/w2 难度�
   });
 });
 
-s.test('教材标签只出现在合法版本上（pep2024 / pep / wys）', () => {
+s.test('教材标签只出现在合法版本上（pep2024 / wys2024 / yl2024 / pep / wys）', () => {
   GRADES.forEach(function (g) {
     dict.loadBuiltin(g).forEach(function (it) {
       if (!it.book) return;
-      s.assert.true(['pep2024', 'pep', 'wys'].indexOf(it.book) >= 0, g + ' 非法教材标签 ' + it.book);
+      s.assert.true(['pep2024', 'wys2024', 'yl2024', 'pep', 'wys'].indexOf(it.book) >= 0, g + ' 非法教材标签 ' + it.book);
     });
   });
 });
@@ -163,18 +163,49 @@ s.test('旧版 PEP 不受 2024 新版影响：选旧版不出现 pep2024 词', (
 });
 
 s.test('2024 新版词表已完整入库（构建产物 ↔ 词库，逐条比对）', () => {
-  ['g3', 'g4', 'g5'].forEach(function (g) {
-    const pack = require('../../tools/dict/book-words/pep2024/' + g);
-    const items = dict.loadBuiltin(g).filter(function (it) { return it.book === 'pep2024'; });
-    s.assert.equal(items.length, pack.items.length, g + ' 新版词条数 ' + items.length + ' ≠ 构建产物 ' + pack.items.length);
-    pack.items.forEach(function (p) {
-      const hit = items.filter(function (it) { return it.type === p.type && it.a === p.a; })[0];
-      s.assert.true(!!hit, g + ' 新版词条未入库：' + p.a);
+  const packs = [
+    { path: '../../tools/dict/book-words/pep2024/g3', book: 'pep2024', grade: 'g3' },
+    { path: '../../tools/dict/book-words/pep2024/g4', book: 'pep2024', grade: 'g4' },
+    { path: '../../tools/dict/book-words/pep2024/g5', book: 'pep2024', grade: 'g5' },
+    { path: '../../tools/dict/book-words/wys2024/g3', book: 'wys2024', grade: 'g3' },
+    { path: '../../tools/dict/book-words/yl2024/g3', book: 'yl2024', grade: 'g3' }
+  ];
+  packs.forEach(function (p) {
+    const pack = require(p.path);
+    const items = dict.loadBuiltin(p.grade).filter(function (it) { return it.book === p.book; });
+    s.assert.equal(items.length, pack.items.length, p.book + ':' + p.grade + ' 词条数 ' + items.length + ' ≠ 构建产物 ' + pack.items.length);
+    pack.items.forEach(function (row) {
+      // 两种产物：PEP 是完整词条对象；外研/译林是 [unit, word, hint] 源格式
+      const word = Array.isArray(row) ? row[1] : row.a;
+      const hint = Array.isArray(row) ? row[2] : row.hint;
+      const unit = Array.isArray(row) ? row[0] : row.unit;
+      const hit = items.filter(function (it) { return it.a === word; })[0];
+      s.assert.true(!!hit, p.book + ':' + p.grade + ' 词条未入库：' + word);
       if (!hit) return;
-      s.assert.equal(hit.term, 'up', g + ':' + p.a + ' term 错误');
-      s.assert.equal(hit.unit, p.unit, g + ':' + p.a + ' unit 错误');
-      s.assert.equal(hit.hint, p.hint, g + ':' + p.a + ' 释义与教材不一致');
+      s.assert.equal(hit.term, 'up', p.book + ':' + word + ' term 错误');
+      s.assert.equal(hit.unit, unit, p.book + ':' + word + ' unit 错误');
+      s.assert.equal(hit.hint, hint, p.book + ':' + word + ' 释义与教材不一致');
     });
+  });
+});
+
+s.test('外研/译林 2024 新版：三上按册取词，互不混版', () => {
+  [
+    { book: 'wys2024', min: 150 },
+    { book: 'yl2024', min: 100 }
+  ].forEach(function (x) {
+    const st = dict.bookStat('g3', x.book, 'up');
+    s.assert.true(st.matched >= x.min, x.book + ' 三上词仅 ' + st.matched);
+    s.assert.false(st.usingFallback);
+    dict.setBook(x.book, 'up');
+    const list = dict.loadByGrade('g3');
+    s.assert.equal(list.length, st.matched, x.book + ' 池里混进其它版本');
+    list.forEach(function (it) {
+      s.assert.equal(it.book, x.book, x.book + ' 混入 ' + it.book + ':' + it.a);
+      s.assert.equal(String(it.term || ''), 'up', x.book + ' 混入非上册：' + it.a);
+      s.assert.true(it.unit >= 0 && it.unit <= 8, x.book + ' 单元号非法：' + it.a + '=' + it.unit);
+    });
+    dict.setBook('');
   });
 });
 

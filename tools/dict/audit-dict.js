@@ -37,25 +37,30 @@ const problems = [];
 
 // ============ 一、各年级 × 教材版本词条数 ============
 console.log('\n【一】各年级词条与教材版本覆盖');
-console.log('年级\t总数\t通用\t新版2024\t旧PEP\t外研');
+console.log('年级\t总数\t通用\t人教24\t外研24\t译林24\t旧PEP\t旧外研');
 G.forEach(function (g) {
   const items = dict.loadBuiltin(g);
   const gen = items.filter(function (x) { return !x.book; }).length;
   const p24 = items.filter(function (x) { return x.book === 'pep2024'; }).length;
+  const w24 = items.filter(function (x) { return x.book === 'wys2024'; }).length;
+  const y24 = items.filter(function (x) { return x.book === 'yl2024'; }).length;
   const p = items.filter(function (x) { return x.book === 'pep'; }).length;
   const w = items.filter(function (x) { return x.book === 'wys'; }).length;
-  console.log(g + '\t' + items.length + '\t' + gen + '\t' + p24 + '\t' + p + '\t' + w);
+  console.log(g + '\t' + items.length + '\t' + gen + '\t' + p24 + '\t' + w24 + '\t' + y24 + '\t' + p + '\t' + w);
 });
 
-// 新版按册统计：三上 / 四上 / 五上 各多少词、每单元多少（教材对齐的直接证据）
-console.log('\n【一·补】人教版 PEP 2024 新版（上册）按册/单元');
+// 新版按册统计：人教三上/四上/五上 + 外研三上 + 译林三上
+console.log('\n【一·补】2024 新版按册/单元');
 ['g3', 'g4', 'g5'].forEach(function (g) {
-  const items = dict.loadBuiltin(g).filter(function (x) { return x.book === 'pep2024' && x.term === 'up'; });
-  const byUnit = {};
-  items.forEach(function (x) { byUnit[x.unit] = (byUnit[x.unit] || 0) + 1; });
-  const unitTxt = Object.keys(byUnit).sort(function (a, b) { return a - b; })
-    .map(function (u) { return 'U' + u + ':' + byUnit[u]; }).join(' ');
-  console.log(g + ' 上册 ' + items.length + ' 词  ' + unitTxt);
+  ['pep2024', 'wys2024', 'yl2024'].forEach(function (book) {
+    const items = dict.loadBuiltin(g).filter(function (x) { return x.book === book && x.term === 'up'; });
+    if (!items.length) return;
+    const byUnit = {};
+    items.forEach(function (x) { byUnit[x.unit] = (byUnit[x.unit] || 0) + 1; });
+    const unitTxt = Object.keys(byUnit).sort(function (a, b) { return a - b; })
+      .map(function (u) { return 'U' + u + ':' + byUnit[u]; }).join(' ');
+    console.log(g + ' ' + book + ' 上册 ' + items.length + ' 词  ' + unitTxt);
+  });
 });
 
 // ============ 二、通用词越级 ============

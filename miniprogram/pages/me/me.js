@@ -36,7 +36,7 @@ function termNameOf(key) {
  */
 function bookLabelOf(book, term) {
   var name = bookNameOf(book);
-  if (String(book || '') === 'pep2024') {
+  if (constants.isNewBook(book)) {
     name += ' · ' + termNameOf(String(term || '') || 'up');
   }
   return name;
@@ -260,12 +260,12 @@ Page({
     // 2026-12-02：教材版本改成「版本 × 册次」。第一步选版本（每个版本标本年级词量），
     // 若选的是 2024 新版，第二步选上册/下册（下册还没补，会显示「待补」）。
     var books = constants.BOOKS.map(function (b) {
-      var stat = dict.bookStat(grade, b.key, b.key === 'pep2024' ? 'up' : '');
+      var stat = dict.bookStat(grade, b.key, constants.isNewBook(b.key) ? 'up' : '');
       return { key: b.key, name: b.name, matched: stat.matched };
     });
     var itemList = books.map(function (b) {
       if (!b.key) return b.name;
-      if (b.key === 'pep2024') {
+      if (constants.isNewBook(b.key)) {
         return b.name + (b.matched > 0 ? ' · 本年级上册 ' + b.matched + ' 词' : ' · 本年级暂无');
       }
       return b.name + (b.matched > 0 ? ' · 本年级 ' + b.matched + ' 词' : ' · 本年级暂无');
@@ -275,8 +275,8 @@ Page({
       success: function (res) {
         var picked = books[res.tapIndex];
         if (!picked) return;
-        if (picked.key === 'pep2024') {
-          self._pickTerm(grade);
+        if (constants.isNewBook(picked.key)) {
+          self._pickTerm(grade, picked.key);
           return;
         }
         self._applyBook(grade, picked.key, '');
@@ -286,10 +286,10 @@ Page({
   },
 
   /** 2024 新版第二步：选上册 / 下册（2026-12-02） */
-  _pickTerm: function (grade) {
+  _pickTerm: function (grade, bookKey) {
     var self = this;
     var terms = constants.TERMS.filter(function (t) { return !!t.key; }); // up / down
-    var stats = terms.map(function (t) { return dict.bookStat(grade, 'pep2024', t.key); });
+    var stats = terms.map(function (t) { return dict.bookStat(grade, bookKey, t.key); });
     var itemList = terms.map(function (t, i) {
       return termNameOf(t.key) + (stats[i].matched > 0 ? ' · ' + stats[i].matched + ' 词' : ' · 待补');
     });
@@ -298,7 +298,7 @@ Page({
       success: function (res) {
         var t = terms[res.tapIndex];
         if (!t) return;
-        self._applyBook(grade, 'pep2024', t.key);
+        self._applyBook(grade, bookKey, t.key);
       },
       fail: function () {}
     });
@@ -307,16 +307,24 @@ Page({
   /** 落盘 + 立即生效 + 提示 + 云端同步（云端目前只存版本，册次存本地） */
   _applyBook: function (grade, book, term) {
     var self = this;
+    var stat = dict.bookStat(grade, book, constants.isNewBook(book) ? term : '');
+    // 词表没到位就不让切：切了也是回退通用，家长会以为「同步了却还是那些题」
+    if (book && stat.usingFallback) {
+      wx.showModal({
+        title: '词表补充中',
+        content: bookLabelOf(book, term) + ' 本册词表还没补齐（当前 ' + stat.matched + ' 词），先用通用词表出题。\n\n补齐后会出现在这里，不需要重新选。',
+        showCancel: false,
+        confirmText: '知道了'
+      });
+      return;
+    }
     storage.setBook(book, term);
     dict.setBook(book, term);
-    var stat = dict.bookStat(grade, book, book === 'pep2024' ? term : '');
     self.refresh();
     var label = bookLabelOf(book, term);
     var tip = !book
       ? '已切换为通用词表'
-      : (stat.usingFallback
-        ? label + ' 本册词表尚未补齐，先用通用词表出题'
-        : '已切换为 ' + label + '（本册 ' + stat.matched + ' 词）');
+      : ('已切换为 ' + label + '（本册 ' + stat.matched + ' 词）');
     wx.showToast({ title: tip, icon: 'none', duration: 2200 });
     // 云端同步（失败静默：本地已生效，换设备时再同步）
     if (auth.isLoggedIn()) {

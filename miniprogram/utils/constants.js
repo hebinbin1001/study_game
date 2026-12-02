@@ -67,14 +67,23 @@ const GRADES = [
 //      按册对齐（三上/四上/五上）更稳。
 // 现在的口径：
 //   · pep2024 = 人教版 PEP（2024 审定版，三上 / 四上 / 五上，带学期与单元号）；
+//   · wys2024 = 外研版（2024 新版，三起 三上，带学期与单元号）；
+//   · yl2024  = 译林版（2024 新版，三起 三上，带学期与单元号）；
 //   · pep / wys = 旧版教材词表（2024 之前的 PEP 三年级起点 / 外研版），保留给仍在使用旧书的地区；
 //   · 词条带 `book` + `term`（up 上册 / down 下册）+ `unit`，按册出题走 grade+book+term 精确匹配。
 const BOOKS = [
-  { key: '',        name: '通用词表',              desc: '不区分教材版本，用现有题库' },
-  { key: 'pep2024', name: '人教版 PEP（2024 新版）', desc: '2024 审定版，三上 / 四上 / 五上' },
-  { key: 'pep',     name: '人教版 PEP（旧版）',      desc: '2024 之前的三年级起点教材' },
-  { key: 'wys',     name: '外研版',                desc: '一年级起点 / 三年级起点（旧版词表）' }
+  { key: '',        name: '通用词表',              desc: '不区分教材版本，用现有题库', region: '' },
+  { key: 'pep2024', name: '人教版 PEP（2024 新版）', desc: '2024 审定版 · 三上/四上/五上', region: '全国多数地区' },
+  { key: 'wys2024', name: '外研版（2024 新版）',     desc: '2024 新版 · 三起 三上',        region: '全国多地' },
+  { key: 'yl2024',  name: '译林版（2024 新版）',     desc: '2024 新版 · 三起 三上',        region: '江苏等' },
+  { key: 'pep',     name: '人教版 PEP（旧版）',      desc: '2024 之前的三年级起点教材',    region: '' },
+  { key: 'wys',     name: '外研版（旧版）',          desc: '一年级起点 / 三年级起点（旧版词表）', region: '' }
 ];
+
+/** 是否 2024 新版教材（按册/单元严格对齐；key 以 2024 结尾） */
+function isNewBook(key) {
+  return /2024$/.test(String(key || ''));
+}
 
 /** 教材版本只对小学/学前有意义（初高中统一中高考词汇） */
 const BOOK_GRADES = ['kg', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6'];
@@ -235,6 +244,7 @@ module.exports = {
   BOOKS,
   BOOK_GRADES,
   TERMS,
+  isNewBook,
   isValidBook,
   isBookSelectable,
   TYPES,

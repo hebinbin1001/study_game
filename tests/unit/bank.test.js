@@ -118,16 +118,18 @@ s.test('接线：dict.setOverrides 后取题立刻跟着变，loadBuiltin 保持
   const raw = dict.loadBuiltin(G);
   s.assert.ok(raw.length > 0, '内置词库应能读到');
   const target = raw[0];
+  // 2026-12-02：loadByGrade 会对「同名跨教材版本」去重，基线不能再用 loadBuiltin 的长度
+  const baseline = dict.loadByGrade(G).length;
 
   dict.setOverrides([bank.makeEntry('disable', G, target.type, target.q)]);
   const merged = dict.loadByGrade(G);
-  s.assert.equal(merged.length, raw.length - 1, '停用一条后合并结果应少一条');
+  s.assert.equal(merged.length, baseline - 1, '停用一条后合并结果应少一条');
   s.assert.ok(!merged.some((x) => x.q === target.q && x.a === target.a), '该条应已从题池移除');
   s.assert.ok(dict.loadBuiltin(G).some((x) => x.q === target.q), '内置原库不受影响');
 
   // 恢复：清掉覆盖层后回到内置全量
   dict.setOverrides([]);
-  s.assert.equal(dict.loadByGrade(G).length, raw.length, '清空覆盖层后应回到内置总量');
+  s.assert.equal(dict.loadByGrade(G).length, baseline, '清空覆盖层后应回到原量');
 });
 
 s.test('全量冒烟：每个学段都能套用覆盖层且结果非空', () => {

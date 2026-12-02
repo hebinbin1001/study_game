@@ -394,8 +394,8 @@ function setBook(book, term) {
       if (constants.TERMS[i].key === t) ok = true;
     }
     // 2026-12-02：新版教材先有上册，未指定册次时默认上册；旧版没有册次
-    if (k === 'pep2024' && !t) t = 'up';
-    if (k !== 'pep2024') t = '';
+    if (constants.isNewBook(k) && !t) t = 'up';
+    if (!constants.isNewBook(k)) t = '';
     set(STORAGE_KEYS.bookTerm, ok || t === 'up' ? t : '');
   }
 }
